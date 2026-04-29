@@ -1,88 +1,224 @@
 Boss = {}
 Boss.__index = Boss
 
--- Boss: Biker
--- SPRITE PATHS (assets/sprites/redneck/)
---   Normal / Phase-1: BikerIdleS.png   (tinted red in phase 2)
---   Bullet:           BikerBulletS.png
+local SCALE = 1.25
+local SIZE_SCALE = 0.84
+local PREPARE_TIME = 0.42
+local FIRE_RATE = 1.35
+local BULLET_SPEED = 235 * SCALE
+local MIN_DIAG_X = 0.24
 
--- Spread shot vertical drift, scales with VIRTUAL_HEIGHT
-local SPREAD_DY = VIRTUAL_HEIGHT * 0.20
+local HOVER_X_SPEED = 55 * SCALE
+local HOVER_Y_SPEED = 34 * SCALE
+local DIST_KEEP = 170 * SCALE
+
+local PRE_JAB_TIME = 2.0
+local JAB_DOWN_SPEED = 780 * SCALE
+local JAB_RISE_SPEED = 210 * SCALE
+local GROUND_HOLD_TIME = 6.0
+local POST_JAB_NO_SHOOT = 2.0
+local JAB_HIT_DAMAGE = 5
 
 function Boss.create(x, y)
     local self = setmetatable({}, Boss)
-    self.x         = x
-    self.y         = y
-    self.width     = BOSS_W
-    self.height    = BOSS_H
-    self.maxHealth = 10
-    self.health    = 10
-    self.phase     = 1
-    -- Speed and fire-rate scale with resolution
-    self.speed     = VIRTUAL_HEIGHT * 0.06   -- phase-1 patrol speed (slow and menacing)
-    self.fireRate  = 5    -- seconds between shots phase 1; raise to shoot less often
-    self.fireTimer = 0
-    self.moveDir   = -1
+    self.x, self.y = x, y
+    self.width, self.height = BOSS_W * SIZE_SCALE, BOSS_H * SIZE_SCALE
+    self.maxHealth, self.health = 50, 50
 
-    self.sprite = love.graphics.newImage('assets/sprites/redneck/BikerIdleS.png')
+    self.facingRight = false
+    self.fireRate, self.fireTimer = FIRE_RATE, love.math.random() * FIRE_RATE
+    self.isPreparing, self.prepareTimer = false, 0
+
+    self.state = 'hover'
+    self.jabTelegraphTimer = 0
+    self.groundedWaitTimer = 0
+    self.postJabNoShootTimer = 0
+    self.didJabHitPlayer = false
+    self.arenaMinX = VIRTUAL_WIDTH * 0.08
+    self.arenaMaxX = VIRTUAL_WIDTH - self.width - VIRTUAL_WIDTH * 0.08
+    self.arenaTopY = VIRTUAL_HEIGHT * 0.05
+    self.arenaBottomY = VIRTUAL_HEIGHT * 0.35
+
+    self.shootOffsetX = self.width * 0.5
+    self.shootOffsetY = self.height * 0.20
+
+    self.sprites = {
+        idle = love.graphics.newImage('assets/sprites/mob/GhastIdleS.png'),
+        shoot = love.graphics.newImage('assets/sprites/mob/GhastShootS.png'),
+        dead = love.graphics.newImage('assets/sprites/mob/GhastDeadS.png'),
+    }
+    self.deadSprite = self.sprites.dead
+    self.isBoss = true
     return self
 end
 
-function Boss:update(dt, player, bullets)
-    -- Transition to phase 2 at 50 % health
-    if self.health <= self.maxHealth / 2 and self.phase == 1 then
-        self.phase    = 2
-        self.speed    = VIRTUAL_HEIGHT * 0.14   -- noticeably faster in phase 2
-        self.fireRate = 2.5   -- seconds between shots phase 2; raise to shoot less often
+local function clamp(v, lo, hi)
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+
+local function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh)
+    return ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by
+end
+
+function Boss:shootAtPlayer(player, bullets)
+    local bx = self.x + self.shootOffsetX
+    local by = self.y + self.shootOffsetY
+    local px = player.x + player.width * 0.5
+    local py = player.y + player.height * 0.4
+
+    local dx = px - bx
+    local dy = math.max(16, py - by)
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < 0.001 then return end
+
+    local nx, ny = dx / len, dy / len
+    if math.abs(nx) < MIN_DIAG_X then
+        nx = (nx >= 0) and MIN_DIAG_X or -MIN_DIAG_X
+        local y2 = 1 - nx * nx
+        ny = (y2 > 0) and math.sqrt(y2) or 0.92
     end
 
-    -- Patrol the right half of the screen
-    self.x = self.x + self.speed * self.moveDir * dt
-    if self.x < VIRTUAL_WIDTH / 2 then
-        self.x = VIRTUAL_WIDTH / 2; self.moveDir = 1
+    local b = Bullet.create(bx, by, nx >= 0 and 1 or -1, 'boss')
+    b.dx = nx * BULLET_SPEED
+    b.dy = math.abs(ny) * BULLET_SPEED
+    table.insert(bullets, b)
+end
+
+function Boss:updateShooting(dt, player, bullets)
+    if self.postJabNoShootTimer > 0 then
+        self.postJabNoShootTimer = self.postJabNoShootTimer - dt
+        self.isPreparing, self.prepareTimer = false, 0
+        return
     end
-    if self.x > VIRTUAL_WIDTH - self.width - 5 then
-        self.x = VIRTUAL_WIDTH - self.width - 5; self.moveDir = -1
+    if self.state == 'pre_jab' or self.state == 'jab_down' then
+        self.isPreparing, self.prepareTimer = false, 0
+        return
     end
 
-    -- Back away if player gets too close
-    local closeThreshold = VIRTUAL_WIDTH * 0.10
-    if math.abs(player.x - self.x) < closeThreshold then
-        self.moveDir = player.x < self.x and 1 or -1
+    self.facingRight = (player.x + player.width * 0.5) > (self.x + self.width * 0.5)
+
+    if self.isPreparing then
+        self.prepareTimer = self.prepareTimer - dt
+        if self.prepareTimer <= 0 then
+            self.isPreparing = false
+            self:shootAtPlayer(player, bullets)
+            self.fireTimer = 0
+        end
+        return
     end
 
-    -- Shoot toward player
     self.fireTimer = self.fireTimer + dt
     if self.fireTimer >= self.fireRate then
-        self.fireTimer = 0
-        local dir = player.x < self.x and -1 or 1
-        local bx  = self.x + self.width / 2
-        local by  = self.y + self.height / 2
-        if self.phase == 1 then
-            table.insert(bullets, Bullet.create(bx, by, dir, 'boss'))
-        else
-            -- Three-way spread
-            local straight = Bullet.create(bx, by, dir, 'boss')
-            local up       = Bullet.create(bx, by, dir, 'boss')
-            local down     = Bullet.create(bx, by, dir, 'boss')
-            up.dy   = -SPREAD_DY
-            down.dy =  SPREAD_DY
-            table.insert(bullets, straight)
-            table.insert(bullets, up)
-            table.insert(bullets, down)
-        end
+        self.isPreparing = true
+        self.prepareTimer = PREPARE_TIME
     end
 end
 
-function Boss:draw()
-    local sx = self.width  / self.sprite:getWidth()
-    local sy = self.height / self.sprite:getHeight()
-    -- Tint red in phase 2 to signal enraged state
-    love.graphics.setColor(self.phase == 2 and {1, 0.3, 0.3} or {1, 1, 1})
-    love.graphics.draw(self.sprite, self.x, self.y, 0, sx, sy)
-    love.graphics.setColor(1, 1, 1)
+function Boss:updateHover(dt, player)
+    local px = player.x + player.width * 0.5
+    local sx = self.x + self.width * 0.5
+    local desiredDir = (px >= sx) and -1 or 1 -- keep distance from player
 
-    -- Boss health bar (top-center of virtual canvas)
+    if math.abs(px - sx) < DIST_KEEP then
+        self.x = self.x + desiredDir * HOVER_X_SPEED * dt
+    else
+        self.x = self.x + (self.facingRight and 1 or -1) * (HOVER_X_SPEED * 0.2) * dt
+    end
+
+    local hoverTargetY = clamp(player.y - self.height * 1.35, self.arenaTopY, self.arenaBottomY)
+    if self.y < hoverTargetY then self.y = math.min(hoverTargetY, self.y + HOVER_Y_SPEED * dt)
+    else self.y = math.max(hoverTargetY, self.y - HOVER_Y_SPEED * dt) end
+
+    self.x = clamp(self.x, self.arenaMinX, self.arenaMaxX)
+    self.y = clamp(self.y, self.arenaTopY, self.arenaBottomY)
+end
+
+function Boss:update(dt, player, bullets)
+    self.facingRight = (player.x + player.width * 0.5) > (self.x + self.width * 0.5)
+    self:updateShooting(dt, player, bullets)
+
+    local hb = self:getHitbox()
+    local phx = player.x + (player.hitboxXOffset or 0)
+    local phw = player.currentHitboxWidth or player.width
+    local playerXAligned = (phx < hb.x + hb.w) and (phx + phw > hb.x)
+
+    if self.state == 'hover' then
+        self:updateHover(dt, player)
+        if playerXAligned then
+            self.state = 'pre_jab'
+            self.jabTelegraphTimer = PRE_JAB_TIME
+            self.didJabHitPlayer = false
+            self.isPreparing, self.prepareTimer = false, 0
+        end
+
+    elseif self.state == 'pre_jab' then
+        self.jabTelegraphTimer = self.jabTelegraphTimer - dt
+        if self.jabTelegraphTimer <= 0 then
+            self.state = 'jab_down'
+        end
+
+    elseif self.state == 'jab_down' then
+        self.y = self.y + JAB_DOWN_SPEED * dt
+        local spriteTouchingGround = (self.y + self.height) >= GROUND_Y
+        if spriteTouchingGround then
+            self.y = math.min(self.y, GROUND_Y - self.height)
+            self.state = 'grounded_wait'
+            self.groundedWaitTimer = GROUND_HOLD_TIME
+        end
+
+    elseif self.state == 'grounded_wait' then
+        self.groundedWaitTimer = self.groundedWaitTimer - dt
+        if self.groundedWaitTimer <= 0 then self.state = 'jab_rise' end
+
+    else -- jab_rise
+        local riseTarget = clamp(player.y - self.height * 1.25, self.arenaTopY, self.arenaBottomY)
+        self.y = self.y - JAB_RISE_SPEED * dt
+        if self.y <= riseTarget then
+            self.y = riseTarget
+            self.state = 'hover'
+            self.postJabNoShootTimer = POST_JAB_NO_SHOOT
+        end
+    end
+
+    if (self.state == 'jab_down' or self.state == 'grounded_wait') and (not self.didJabHitPlayer) then
+        local hb = self:getHitbox()
+        local px = player.x + (player.hitboxXOffset or 0)
+        local py = player.y + (player.hitboxYOffset or 0)
+        local pw = player.currentHitboxWidth or player.width
+        local ph = player.currentHitboxHeight or player.height
+        if rectsOverlap(hb.x, hb.y, hb.w, hb.h, px, py, pw, ph) then
+            player:takeDamage(JAB_HIT_DAMAGE)
+            self.didJabHitPlayer = true
+        end
+    end
+
+    self.x = clamp(self.x, self.arenaMinX, self.arenaMaxX)
+    self.y = clamp(self.y, self.arenaTopY, GROUND_Y - self.height)
+end
+
+function Boss:getHitbox()
+    return {
+        x = self.x + self.width * 0.15,
+        y = self.y + self.height * 0.10,
+        w = self.width * 0.65,
+        h = self.height * 0.55,
+    }
+end
+
+function Boss:draw()
+    local img = self.isPreparing and self.sprites.shoot or self.sprites.idle
+    local sx, sy = self.width / img:getWidth(), self.height / img:getHeight()
+    if self.state == 'pre_jab' then love.graphics.setColor(1.0, 0.62, 0.30, 1.0)
+    else love.graphics.setColor(1, 1, 1, 1) end
+    if self.facingRight then
+        love.graphics.draw(img, self.x + self.width, self.y, 0, -sx, sy)
+    else
+        love.graphics.draw(img, self.x, self.y, 0, sx, sy)
+    end
+    love.graphics.setColor(1, 1, 1, 1)
+
     local barW = VIRTUAL_WIDTH * 0.25
     local barX = VIRTUAL_WIDTH / 2 - barW / 2
     local barY = VIRTUAL_HEIGHT * 0.025

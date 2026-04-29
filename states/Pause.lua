@@ -6,7 +6,7 @@ end
 
 function Pause:keypressed(key)
     if key == 'p' or key == 'escape' then
-        Gamestate.switch(self.playState)
+        Gamestate.pop()
     end
 end
 

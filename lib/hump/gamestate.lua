@@ -1,10 +1,31 @@
-local Gamestate = {currentState = nil}
+local Gamestate = {currentState = nil, _stack = {}}
 
 function Gamestate.switch(state, ...)
     if state and state.enter then
         state:enter(...)
     end
+    Gamestate._stack = {}
+    if state then table.insert(Gamestate._stack, state) end
     Gamestate.currentState = state
+end
+
+function Gamestate.push(state, ...)
+    if state and state.enter then
+        state:enter(...)
+    end
+    if state then table.insert(Gamestate._stack, state) end
+    Gamestate.currentState = state
+end
+
+function Gamestate.pop(...)
+    if #Gamestate._stack == 0 then return nil end
+    table.remove(Gamestate._stack)
+    local state = Gamestate._stack[#Gamestate._stack]
+    Gamestate.currentState = state
+    if state and state.resume then
+        state:resume(...)
+    end
+    return state
 end
 
 function Gamestate.current()

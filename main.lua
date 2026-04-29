@@ -11,25 +11,25 @@ WINDOW_WIDTH   = 1280
 WINDOW_HEIGHT  = 720
 
 -- Ground: characters' feet land here
-GROUND_Y = VIRTUAL_HEIGHT - math.floor(VIRTUAL_HEIGHT * 0.22)
+GROUND_Y = VIRTUAL_HEIGHT - math.floor(VIRTUAL_HEIGHT * 0.01)
+SCALE_125 = 1.25
 
--- Character dimensions — sized for a chunky retro pixel-art look (~4× the
--- original 320×180 pixel values). All fractions are of VIRTUAL_HEIGHT so
--- a single resolution change above rescales everything.
-PLAYER_W = math.floor(VIRTUAL_HEIGHT * 0.20)   -- ~72 px at 360
-PLAYER_H = math.floor(VIRTUAL_HEIGHT * 0.31)   -- ~111 px at 360
+-- Character dimensions — edit these numbers directly to resize each character.
+-- Canvas is 640 × 360, so a 96-wide sprite is about 1/7 of the screen.
+PLAYER_W = math.floor(118 * SCALE_125)
+PLAYER_H = math.floor(160 * SCALE_125)
 
-ENEMY_W  = math.floor(VIRTUAL_HEIGHT * 0.20)
-ENEMY_H  = math.floor(VIRTUAL_HEIGHT * 0.31)
+ENEMY_W  = math.floor(96 * SCALE_125)
+ENEMY_H  = math.floor(128 * SCALE_125)
 
-ENEMY2_W = math.floor(VIRTUAL_HEIGHT * 0.17)
-ENEMY2_H = math.floor(VIRTUAL_HEIGHT * 0.17)
+ENEMY2_W = math.floor(80 * SCALE_125)
+ENEMY2_H = math.floor(80 * SCALE_125)
 
-BOSS_W   = math.floor(VIRTUAL_HEIGHT * 0.38)
-BOSS_H   = math.floor(VIRTUAL_HEIGHT * 0.44)
+BOSS_W   = math.floor(170 * SCALE_125)
+BOSS_H   = math.floor(200 * SCALE_125)
 
-BULLET_W = math.floor(VIRTUAL_HEIGHT * 0.08)
-BULLET_H = math.floor(VIRTUAL_HEIGHT * 0.05)
+BULLET_W = math.floor(36 * SCALE_125)
+BULLET_H = math.floor(20 * SCALE_125)
 -- ──────────────────────────────────────────────────────────────────────────
 
 -- States and objects are required after the globals so their module-level

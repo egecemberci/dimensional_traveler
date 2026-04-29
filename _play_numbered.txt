@@ -1,0 +1,635 @@
+1	Play = {}
+2	local LEVEL1_WIDTH = 2200
+3	local CAMERA_EASE_SPEED = 3.8
+4	local LEVEL_END_TRIGGER_FROM_CAMERA_MAX = 20
+5	local LEVEL_END_IDLE_TIME = 1.0
+6	local LEVEL_END_CHEER_TIME = 2.5
+7	local LEVEL_END_FADE_TIME = 1.2
+8	local BOSS_WIN_WAIT = 5.0
+9	local BOSS_WIN_FADE_TIME = 1.2
+10	local LEVEL2_ENC1_TRIGGER = 50
+11	local LEVEL2_TO_ENC2 = 200
+12	local LEVEL2_TO_BOSS = 400
+13	local function onScreenX(x, w, cameraX) return x + w > cameraX and x < cameraX + VIRTUAL_WIDTH end
+14	local function carOnScreen(cameraX)
+15	    local car = Enemy.carEvent
+16	    return car and car.active and (not car.spawnedEnemies) and (car.x + car.width > cameraX) and (car.x < cameraX + VIRTUAL_WIDTH)
+17	end
+18	local function updateSkyScale(play)
+19	    if not play.bgLayers or not play.bgLayers[1] then return end
+20	    local sky = play.bgLayers[1]
+21	    local maxCam = math.max(0, play.levelWidth - VIRTUAL_WIDTH)
+22	    local minScaledW = VIRTUAL_WIDTH + maxCam * sky.speed
+23	    local baseScale = VIRTUAL_HEIGHT / sky.img:getHeight()
+24	    sky.scale = math.max(baseScale, minScaledW / sky.img:getWidth())
+25	    sky.scaleX, sky.scaleY = nil, nil
+26	end
+27	local function spawnBikersRight(enemies, cameraX, count, gap)
+28	    for i = 1, count do
+29	        local e = Enemy.create(cameraX + VIRTUAL_WIDTH + 30 + (i - 1) * (gap or 90), GROUND_Y - ENEMY_H)
+30	        table.insert(enemies, e)
+31	    end
+32	end
+33	local function spawnBikerLeft(enemies, cameraX)
+34	    local e = Enemy.create(cameraX - ENEMY_W - 30, GROUND_Y - ENEMY_H)
+35	    e.vxDir, e.facingRight = 1, true
+36	    table.insert(enemies, e)
+37	end
+38	local function spawnSkeletonsRight(enemies, cameraX, count, gap)
+39	    for i = 1, count do
+40	        local e = Enemy2.create(cameraX + VIRTUAL_WIDTH + 30 + (i - 1) * (gap or 85), GROUND_Y - ENEMY2_H * 1.5)
+41	        e.forceEnterDir, e.forceEnterSpeedMult = -1, 7.0
+42	        table.insert(enemies, e)
+43	    end
+44	end
+45	local function spawnSkeletonLeft(enemies, cameraX)
+46	    local e = Enemy2.create(cameraX - ENEMY2_W - 30, GROUND_Y - ENEMY2_H * 1.55)
+47	    e.forceEnterDir, e.forceEnterSpeedMult, e.facingRight = 1, 6.0, true
+48	    table.insert(enemies, e)
+49	end
+50	function Play:enter(level, prevScore, prevLives)
+51	    self.level    = level    or 1
+52	    self.levelWidth = VIRTUAL_WIDTH
+53	    self.bgScroll = 0
+54	    self.cameraX  = 0
+55	    self.cameraTargetX = 0
+56	
+57	    self.player       = Player.create(VIRTUAL_WIDTH * 0.06, GROUND_Y - PLAYER_H)
+58	    self.player.score = prevScore or 0
+59	    self.player.lives = prevLives or 3
+60	
+61	    self.bullets = {}
+62	    self.corpses = {}
+63	    self.boss    = nil
+64	    self.enemy2DeadSprite = nil
+65	    self.combatLockCameraX = nil
+66	    self.levelEndTriggered = false
+67	    self.levelEndTimer = 0
+68	    self.levelFadeAlpha = 0
+69	    self.levelEndPhase = nil
+70	    self.bossDefeatTimer = nil
+71	    self.bossDefeatPhase = nil
+72	    self.bossDefeatPhaseTimer = 0
+73	
+74	    if self.level == 1 then
+75	        Enemy.instances = {}
+76	        Enemy.resetCarEvent()
+77	        self.enemies = {}
+78	        self.bikerDeadSprite = love.graphics.newImage('assets/sprites/redneck/BikerDeadS.png')
+79	        self.bgLayers = {
+80	            { img = love.graphics.newImage('assets/sprites/forest/chiliad most sea.png'), speed = 0.01, y = -20, nonLoop = true },
+81	            { img = love.graphics.newImage('assets/sprites/forest/TreesGood.png'),        speed = 0.25, y = -90 },
+82	            { img = love.graphics.newImage('assets/sprites/forest/Ground2.png'),          speed = 0.6, y = 185 },
+83	        }
+84	        updateSkyScale(self)
+85	        self.progressX = 0
+86	        self.timeline = {
+87	            phase = 1,
+88	            firstClearX = nil,
+89	            secondClearX = nil,
+90	            thirdTriggerX = nil,
+91	            finalClearX = nil,
+92	        }
+93	        self.levelEndX = LEVEL1_WIDTH - VIRTUAL_WIDTH - LEVEL_END_TRIGGER_FROM_CAMERA_MAX
+94	    else
+95	        Enemy2.instances = {}
+96	        self.enemy2DeadSprite = love.graphics.newImage('assets/sprites/mob/SkeleDeadS.png')
+97	        self.enemies = {}
+98	        self.boss = nil
+99	        self.levelWidth = math.floor(LEVEL2_ENC1_TRIGGER + LEVEL2_TO_ENC2 + LEVEL2_TO_BOSS + VIRTUAL_WIDTH * 4)
+100	
+101	        local bgImg     = love.graphics.newImage('assets/sprites/cave/2026-04-28_01.01.54.png')
+102	        local midImg    = love.graphics.newImage('assets/sprites/cave/2026-04-28_01.00.19.png')
+103	        local groundImg = love.graphics.newImage('assets/sprites/cave/CaveGroundFix.png')
+104	        self.caveFrame  = love.graphics.newImage('assets/sprites/cave/CaveFrameFix.png')
+105	
+106	        -- Background: enlarged 1.6× so it is always bigger than the screen;
+107	        -- a tiny pan (0.015) slides within the image, it never repeats.
+108	        local bgScale = (VIRTUAL_HEIGHT / bgImg:getHeight()) * 1.6
+109	        -- Midground: speed 0 + nonLoop = completely fixed to screen, no parallax at all.
+110	        -- Stretched to fill the full virtual canvas regardless of source resolution.
+111	        -- Ground: loops seamlessly at camera speed (speed 1.0 = fixed in world space).
+112	        self.bgLayers = {
+113	            { img = bgImg,     speed = 0.015, nonLoop = true, y = 0,   scale  = bgScale },
+114	            { img = midImg,    speed = 0,     nonLoop = true, y = 0,
+115	              scaleX = VIRTUAL_WIDTH  / midImg:getWidth(),
+116	              scaleY = VIRTUAL_HEIGHT / midImg:getHeight() },
+117	            { img = groundImg, speed = 1.0,                  y = 185 },
+118	        }
+119	        -- updateSkyScale is NOT called for level 2; bg scale is set manually above.
+120	        self.progressX = 0
+121	        self.timeline2 = { phase = 1, firstClearX = nil, secondClearX = nil, leftReinforceTimer = nil, leftReinforceSpawned = false, bossIntro = false }
+122	    end
+123	end
+124	
+125	function Play:keypressed(key)
+126	    if (self.levelEndTriggered or self.bossDefeatTimer) and key ~= 'p' and key ~= 'escape' and key ~= 'l' then return end
+127	    if key == 'p' then
+128	        Gamestate.push(Pause, self)
+129	    elseif key == 'l' then
+130	        Gamestate.switch(Play, 2, self.player.score, self.player.lives)
+131	    elseif key == 'escape' then
+132	        Gamestate.switch(Menu)
+133	    elseif key == 'up' or key == 'w' then
+134	        self.player:jump()
+135	    elseif key == 'space' then
+136	        self.player:tryStartShot()
+137	    end
+138	end
+139	
+140	local function collides(ax, ay, aw, ah, bx, by, bw, bh)
+141	    return ax < bx + bw and ax + aw > bx and
+142	           ay < by + bh and ay + ah > by
+143	end
+144	
+145	local function bulletBounds(b)
+146	    local bw = b.hitboxWidth or b.width
+147	    local bh = b.hitboxHeight or b.height
+148	    local bx = b.x + (b.hitboxXOffset or 0)
+149	    local by = b.y + (b.hitboxYOffset or 0)
+150	    return bx, by, bw, bh
+151	end
+152	
+153	local function playerHitbox(p)
+154	    return p.x + p.hitboxXOffset, p.y + p.hitboxYOffset, p.currentHitboxWidth, p.currentHitboxHeight
+155	end
+156	local function tickCorpses(corpses, dt)
+157	    for i = #corpses, 1, -1 do
+158	        local c = corpses[i]
+159	        if c.ttl then
+160	            c.ttl = c.ttl - dt
+161	            if c.ttl <= 0 then table.remove(corpses, i) end
+162	        end
+163	    end
+164	end
+165	
+166	function Play:update(dt)
+167	    local PLAYER_BULLET_HIT_KILL_DELAY = 0.11
+168	
+169	    local worldWidth = self.levelWidth
+170	    self.player.minX, self.player.maxX = 0, worldWidth - self.player.width
+171	    MAX_WORLD_X = worldWidth
+172	
+173	    if self.levelEndTriggered then
+174	        self.player:update(dt)
+175	        self.levelEndTimer = self.levelEndTimer + dt
+176	        if self.levelEndPhase == 'await_ground' then
+177	            if self.player.onGround then
+178	                self.levelEndPhase = 'idle'
+179	                self.levelEndTimer = 0
+180	                self.player.currentSprite = self.player.sprites.idle
+181	            end
+182	        elseif self.levelEndPhase == 'idle' and self.levelEndTimer >= LEVEL_END_IDLE_TIME then
+183	            self.levelEndPhase = 'cheer'
+184	            self.player.forceCheer = true
+185	            self.player.currentSprite = self.player.sprites.cheer
+186	        end
+187	        if self.levelEndPhase == 'cheer' and self.levelEndTimer > LEVEL_END_CHEER_TIME then
+188	            local t = (self.levelEndTimer - LEVEL_END_CHEER_TIME) / LEVEL_END_FADE_TIME
+189	            self.levelFadeAlpha = math.max(0, math.min(1, t))
+190	        end
+191	        return
+192	    end
+193	    if self.bossDefeatTimer then
+194	        self.player:update(dt)
+195	        self.bossDefeatTimer = self.bossDefeatTimer - dt
+196	        tickCorpses(self.corpses, dt)
+197	        if self.bossDefeatPhase == 'await_ground' then
+198	            if self.player.onGround then
+199	                self.bossDefeatPhase = 'idle'
+200	                self.bossDefeatPhaseTimer = 0
+201	                self.player.currentSprite = self.player.sprites.idle
+202	            end
+203	        elseif self.bossDefeatPhase == 'idle' then
+204	            self.bossDefeatPhaseTimer = self.bossDefeatPhaseTimer + dt
+205	            if self.bossDefeatPhaseTimer >= LEVEL_END_IDLE_TIME then
+206	                self.bossDefeatPhase = 'cheer'
+207	                self.player.forceCheer = true
+208	                self.player.currentSprite = self.player.sprites.cheer
+209	            end
+210	        end
+211	        local fadeStart = BOSS_WIN_WAIT - BOSS_WIN_FADE_TIME
+212	        if self.bossDefeatTimer <= BOSS_WIN_FADE_TIME then
+213	            local t = (BOSS_WIN_FADE_TIME - self.bossDefeatTimer) / BOSS_WIN_FADE_TIME
+214	            self.levelFadeAlpha = math.max(0, math.min(1, t))
+215	        elseif self.bossDefeatTimer > fadeStart then
+216	            self.levelFadeAlpha = 0
+217	        end
+218	        if self.bossDefeatTimer <= 0 then
+219	            self:saveScore(self.player.score)
+220	            Gamestate.switch(Win, self.player.score)
+221	        end
+222	        return
+223	    end
+224	
+225	    self.player:update(dt)
+226	    if self.level == 1 then
+227	        local target = self.player.x - VIRTUAL_WIDTH * 0.35
+228	        target = math.max(0, math.min(target, worldWidth - VIRTUAL_WIDTH))
+229	        if self.combatLockCameraX then target = self.combatLockCameraX end
+230	        self.cameraTargetX = target
+231	        local t = math.min(1, dt * CAMERA_EASE_SPEED)
+232	        self.cameraX = self.cameraX + (self.cameraTargetX - self.cameraX) * t
+233	        self.bgScroll = self.cameraX
+234	        self.progressX = math.max(self.progressX or 0, self.cameraX)
+235	        Enemy.updateCarEvent(dt, self.cameraX, self.enemies)
+236	
+237	        local noCombatActors = (#self.enemies == 0) and (not (Enemy.carEvent and Enemy.carEvent.active))
+238	        local tl = self.timeline
+239	        if tl.phase == 1 and self.progressX >= 320 then
+240	            spawnBikersRight(self.enemies, self.cameraX, 2, 85)
+241	            self.enemies[#self.enemies - 1].forceEnterDir = -1
+242	            self.enemies[#self.enemies].forceEnterDir = -1
+243	            tl.phase = 2
+244	        elseif tl.phase == 2 and noCombatActors then
+245	            tl.firstClearX = self.progressX
+246	            tl.phase = 3
+247	        elseif tl.phase == 3 and tl.firstClearX and self.progressX >= tl.firstClearX + 200 then
+248	            Enemy.startCarEvent(self.cameraX)
+249	            tl.phase = 4
+250	        elseif tl.phase == 4 and noCombatActors then
+251	            tl.secondClearX = self.progressX
+252	            tl.phase = 5
+253	        elseif tl.phase == 5 and tl.secondClearX and self.progressX >= tl.secondClearX + 200 then
+254	            tl.thirdTriggerX = self.progressX
+255	            Enemy.startCarEvent(self.cameraX)
+256	            spawnBikerLeft(self.enemies, self.cameraX)
+257	            self.enemies[#self.enemies].forceEnterDir = 1
+258	            tl.phase = 6
+259	        elseif tl.phase == 6 and noCombatActors then
+260	            tl.finalClearX = self.progressX
+261	            tl.phase = 7
+262	        end
+263	
+264	        if self.progressX >= self.levelEndX then
+265	            self.levelEndTriggered = true
+266	            self.levelEndTimer = 0
+267	            self.levelFadeAlpha = 0
+268	            self.levelEndPhase = 'await_ground'
+269	            self.player.forceCheer = false
+270	            self.combatLockCameraX = self.cameraX
+271	            self.player.minX, self.player.maxX = self.player.x, self.player.x
+272	            return
+273	        end
+274	    else
+275	        local target = self.player.x - VIRTUAL_WIDTH * 0.35
+276	        target = math.max(0, math.min(target, worldWidth - VIRTUAL_WIDTH))
+277	        if self.combatLockCameraX then target = self.combatLockCameraX end
+278	        self.cameraTargetX = target
+279	        local t = math.min(1, dt * CAMERA_EASE_SPEED)
+280	        self.cameraX = self.cameraX + (self.cameraTargetX - self.cameraX) * t
+281	        self.bgScroll = self.cameraX
+282	        self.progressX = math.max(self.progressX or 0, self.cameraX)
+283	
+284	        local tl = self.timeline2
+285	        local noCombatActors = (#self.enemies == 0) and (self.boss == nil)
+286	        if tl and tl.phase == 1 and self.progressX >= LEVEL2_ENC1_TRIGGER then
+287	            spawnSkeletonsRight(self.enemies, self.cameraX, 1, 90)
+288	            tl.phase = 2
+289	        elseif tl and tl.phase == 2 and noCombatActors then
+290	            tl.firstClearX = self.progressX
+291	            tl.phase = 3
+292	        elseif tl and tl.phase == 3 and tl.firstClearX and self.progressX >= tl.firstClearX + LEVEL2_TO_ENC2 then
+293	            spawnSkeletonsRight(self.enemies, self.cameraX, 3, 92)
+294	            tl.leftReinforceTimer = 2.0
+295	            tl.leftReinforceSpawned = false
+296	            tl.phase = 4
+297	        elseif tl and tl.phase == 4 then
+298	            if self.combatLockCameraX and (not tl.leftReinforceSpawned) and tl.leftReinforceTimer then
+299	                tl.leftReinforceTimer = tl.leftReinforceTimer - dt
+300	                if tl.leftReinforceTimer <= 0 then
+301	                    spawnSkeletonLeft(self.enemies, self.cameraX)
+302	                    tl.leftReinforceSpawned = true
+303	                end
+304	            end
+305	            if noCombatActors then
+306	                tl.secondClearX = self.progressX
+307	                tl.phase = 5
+308	            end
+309	        elseif tl and tl.phase == 5 and tl.secondClearX and self.progressX >= tl.secondClearX + LEVEL2_TO_BOSS then
+310	            local maxCam = math.max(0, self.levelWidth - VIRTUAL_WIDTH)
+311	            self.combatLockCameraX = maxCam
+312	            self.cameraX, self.cameraTargetX, self.bgScroll = maxCam, maxCam, maxCam
+313	            self.progressX = math.max(self.progressX, maxCam)
+314	            self.boss = Boss.create(self.cameraX + VIRTUAL_WIDTH + 80, VIRTUAL_HEIGHT * 0.16)
+315	            self.bossEntering = true
+316	            tl.bossIntro = true
+317	            tl.phase = 6
+318	        end
+319	    end
+320	
+321	    if self.player:consumeShotRequest() then
+322	        local dir = self.player.facingRight and 1 or -1
+323	        local bx  = self.player.facingRight and (self.player.x + self.player.width) or self.player.x
+324	        table.insert(self.bullets, Bullet.create(bx, self.player.y + PLAYER_H * 0.3, dir, 'player'))
+325	    end
+326	
+327	    for i = #self.bullets, 1, -1 do
+328	        self.bullets[i]:update(dt)
+329	        if self.bullets[i].dead then table.remove(self.bullets, i) end
+330	    end
+331	    tickCorpses(self.corpses, dt)
+332	
+333	    local px, py, pw, ph = playerHitbox(self.player)
+334	
+335	    for ei = #self.enemies, 1, -1 do
+336	        local e = self.enemies[ei]
+337	        if e.forceEnterDir then
+338	            local forceMult = e.forceEnterSpeedMult or 8.0
+339	            e.x = e.x + e.forceEnterDir * (e.speed * forceMult) * dt
+340	            if e.forceEnterDir < 0 and (e.x + e.width <= self.cameraX + VIRTUAL_WIDTH - 8) then
+341	                e.forceEnterDir = nil
+342	            elseif e.forceEnterDir > 0 and (e.x >= self.cameraX + 8) then
+343	                e.forceEnterDir = nil
+344	            end
+345	        end
+346	        if self.level == 1 and self.combatLockCameraX then
+347	            e.minX, e.maxX = self.combatLockCameraX, self.combatLockCameraX + VIRTUAL_WIDTH - e.width
+348	        else
+349	            e.minX, e.maxX = 0, worldWidth - e.width
+350	        end
+351	        if not e.forceEnterDir then
+352	            e:update(dt, self.player, self.bullets)
+353	        end
+354	
+355	        for bi = #self.bullets, 1, -1 do
+356	            local b = self.bullets[bi]
+357	            local bx, by, bw, bh = bulletBounds(b)
+358	            if b.source == 'player' and not b.dead then
+359	                if collides(bx, by, bw, bh, e.x, e.y, e.width, e.height) then
+360	                    e.health = e.health - 1
+361	
+362	                    b:startDelayedKill(PLAYER_BULLET_HIT_KILL_DELAY)
+363	
+364	                    if e.health <= 0 then
+365	                        self.player.score = self.player.score + 10
+366	                        local corpseImg = e.deadSprite or self.bikerDeadSprite or self.enemy2DeadSprite
+367	                        if corpseImg then
+368	                            local isEnemy2Corpse = e.isEnemy2 == true
+369	                            table.insert(self.corpses, {
+370	                                x = e.x,
+371	                                y = e.y + e.height * (isEnemy2Corpse and 0.52 or 0.15),
+372	                                img = corpseImg,
+373	                                ttl = isEnemy2Corpse and 1.0 or nil,
+374	                                scale = isEnemy2Corpse and (e.width / corpseImg:getWidth()) or nil,
+375	                                flip = e.facingRight == true,
+376	                            })
+377	                        end
+378	                        table.remove(self.enemies, ei)
+379	                        break
+380	                    end
+381	                end
+382	            end
+383	        end
+384	
+385	        local isBiker = e.jabTimer ~= nil
+386	        if not isBiker and collides(px, py, pw, ph, e.x, e.y, e.width, e.height) then
+387	            self.player:takeDamage(1)
+388	        end
+389	    end
+390	
+391	    if self.level == 1 then
+392	        local visibleEnemy = false
+393	        for _, e in ipairs(self.enemies) do
+394	            if onScreenX(e.x, e.width, self.cameraX) then visibleEnemy = true; break end
+395	        end
+396	        local visibleCar = carOnScreen(self.cameraX)
+397	        if visibleEnemy or visibleCar then
+398	            if not self.combatLockCameraX then self.combatLockCameraX = self.cameraX end
+399	            self.cameraTargetX = self.combatLockCameraX
+400	            self.bgScroll = self.cameraX
+401	            self.player.minX = self.cameraX
+402	            self.player.maxX = self.cameraX + VIRTUAL_WIDTH - self.player.width
+403	            if self.player.x < self.player.minX then self.player.x = self.player.minX
+404	            elseif self.player.x > self.player.maxX then self.player.x = self.player.maxX end
+405	        else
+406	            self.combatLockCameraX = nil
+407	        end
+408	    else
+409	        local visibleEnemy = false
+410	        for _, e in ipairs(self.enemies) do
+411	            if onScreenX(e.x, e.width, self.cameraX) then visibleEnemy = true; break end
+412	        end
+413	        local visibleBoss = self.boss and onScreenX(self.boss.x, self.boss.width, self.cameraX)
+414	        if visibleEnemy or visibleBoss then
+415	            if not self.combatLockCameraX then self.combatLockCameraX = self.cameraX end
+416	            self.cameraTargetX = self.combatLockCameraX
+417	            self.bgScroll = self.cameraX
+418	            self.player.minX = self.cameraX
+419	            self.player.maxX = self.cameraX + VIRTUAL_WIDTH - self.player.width
+420	            if self.player.x < self.player.minX then self.player.x = self.player.minX
+421	            elseif self.player.x > self.player.maxX then self.player.x = self.player.maxX end
+422	        else
+423	            self.combatLockCameraX = nil
+424	        end
+425	    end
+426	
+427	    for bi = #self.bullets, 1, -1 do
+428	        local b = self.bullets[bi]
+429	        local bx, by, bw, bh = bulletBounds(b)
+430	        if (b.source == 'biker' or b.source == 'enemy2' or b.source == 'boss') and not b.dead then
+431	            if collides(bx, by, bw, bh, px, py, pw, ph) then
+432	                b.dead = true
+433	                self.player:takeDamage(b.damage)
+434	            end
+435	        end
+436	    end
+437	
+438	    local carHit = Enemy.getCarHitbox()
+439	    if carHit and collides(
+440	        carHit.x, carHit.y, carHit.w, carHit.h,
+441	        px, py, pw, ph
+442	    ) then
+443	        self.player:takeDamage(carHit.damage)
+444	        Enemy.markCarHitPlayer()
+445	    end
+446	
+447	    if self.boss then
+448	        if self.bossEntering then
+449	            self.boss.x = self.boss.x - 240 * dt
+450	            if self.boss.x + self.boss.width <= self.cameraX + VIRTUAL_WIDTH - 24 then
+451	                self.bossEntering = false
+452	            end
+453	        else
+454	            self.boss:update(dt, self.player, self.bullets)
+455	        end
+456	        for bi = #self.bullets, 1, -1 do
+457	            local b = self.bullets[bi]
+458	            local bx, by, bw, bh = bulletBounds(b)
+459	            if b.source == 'player' and not b.dead then
+460	                local bossHB = self.boss:getHitbox()
+461	                if collides(bx, by, bw, bh, bossHB.x, bossHB.y, bossHB.w, bossHB.h) then
+462	                    b:startDelayedKill(PLAYER_BULLET_HIT_KILL_DELAY)
+463	                    self.boss.health = self.boss.health - 1
+464	                end
+465	            end
+466	        end
+467	
+468	        if self.boss.health <= 0 then
+469	            local wasGrounded = self.player.onGround
+470	            self.player.score = self.player.score + 20
+471	            table.insert(self.corpses, {
+472	                x = self.boss.x,
+473	                y = self.boss.y + self.boss.height * 0.20,
+474	                img = self.boss.deadSprite,
+475	                ttl = 1.0,
+476	                scale = self.boss.width / self.boss.deadSprite:getWidth(),
+477	                flip = self.boss.facingRight == true,
+478	            })
+479	            self.boss = nil
+480	            self.bullets = {}
+481	            self.player.forceCheer = false
+482	            self.bossDefeatPhase = wasGrounded and 'idle' or 'await_ground'
+483	            self.bossDefeatPhaseTimer = 0
+484	            if wasGrounded then self.player.currentSprite = self.player.sprites.idle end
+485	            self.player.minX, self.player.maxX = self.player.x, self.player.x
+486	            self.levelFadeAlpha = 0
+487	            self.bossDefeatTimer = BOSS_WIN_WAIT
+488	        end
+489	    end
+490	end
+491	
+492	function Play:saveScore(score)
+493	    local scores = HighScore.loadScores()
+494	    table.insert(scores, score)
+495	    table.sort(scores, function(a, b) return a > b end)
+496	    while #scores > 3 do table.remove(scores) end
+497	    HighScore.saveScores(scores)
+498	end
+499	
+500	function Play:draw()
+501	    if self.level == 2 then
+502	        -- Layer order for cave level:
+503	        -- 1+2: background + midground (behind the frame)
+504	        -- frame overlay
+505	        -- 3: ground (in front of the frame, behind game elements)
+506	        self:drawBackground(1, 2)
+507	        if self.caveFrame then
+508	            local img = self.caveFrame
+509	            love.graphics.setColor(1, 1, 1, 1)
+510	            love.graphics.draw(img, 0, 0, 0,
+511	                VIRTUAL_WIDTH  / img:getWidth(),
+512	                VIRTUAL_HEIGHT / img:getHeight())
+513	        end
+514	        self:drawBackground(3, 3)
+515	    else
+516	        self:drawBackground()
+517	        love.graphics.setColor(0.35, 0.25, 0.15)
+518	        love.graphics.rectangle('fill', 0, GROUND_Y, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - GROUND_Y)
+519	    end
+520	    love.graphics.setColor(1, 1, 1)
+521	
+522	    love.graphics.push()
+523	    love.graphics.translate(-self.cameraX, 0)
+524	
+525	    for _, corpse in ipairs(self.corpses) do
+526	        local img = corpse.img
+527	        local scale = corpse.scale or (ENEMY_W / img:getWidth())
+528	        love.graphics.setColor(1, 1, 1)
+529	        if corpse.flip then
+530	            love.graphics.draw(img, corpse.x + img:getWidth() * scale, corpse.y, 0, -scale, scale)
+531	        else
+532	            love.graphics.draw(img, corpse.x, corpse.y, 0, scale, scale)
+533	        end
+534	    end
+535	
+536	    Enemy.drawCarEvent()
+537	    for _, e in ipairs(self.enemies) do e:draw() end
+538	    if self.boss then self.boss:draw() end
+539	    self.player:draw()
+540	    for _, b in ipairs(self.bullets) do b:draw() end
+541	    love.graphics.pop()
+542	
+543	    self:drawHUD()
+544	
+545	    if self.levelFadeAlpha > 0 then
+546	        love.graphics.setColor(0, 0, 0, self.levelFadeAlpha)
+547	        love.graphics.rectangle('fill', 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT)
+548	        love.graphics.setColor(1, 1, 1, 1)
+549	    end
+550	end
+551	
+552	function Play:drawBackground(from, to)
+553	    from = from or 1
+554	    to   = to   or #self.bgLayers
+555	    for i = from, to do
+556	        local layer = self.bgLayers[i]
+557	        if not layer then break end
+558	        local img    = layer.img
+559	        local scaleX = layer.scaleX or layer.scale or (VIRTUAL_HEIGHT / img:getHeight())
+560	        local scaleY = layer.scaleY or layer.scale or (VIRTUAL_HEIGHT / img:getHeight())
+561	        local scaledW = img:getWidth() * scaleX
+562	        local offset
+563	        if layer.nonLoop then
+564	            offset = math.min(self.bgScroll * layer.speed, math.max(0, scaledW - VIRTUAL_WIDTH))
+565	        else
+566	            offset = (self.bgScroll * layer.speed) % scaledW
+567	        end
+568	        love.graphics.setColor(1, 1, 1)
+569	        local y = layer.y or 0
+570	        love.graphics.draw(img, -offset, y, 0, scaleX, scaleY)
+571	        if not layer.nonLoop then
+572	            love.graphics.draw(img, scaledW - offset, y, 0, scaleX, scaleY)
+573	        end
+574	    end
+575	end
+576	
+577	function Play:drawHUD()
+578	    love.graphics.setFont(gFonts.small)
+579	
+580	    local hpMax = self.player.maxHealthLevel or 20
+581	    local hpNow = math.max(0, self.player.healthLevel or 0)
+582	    local hpRatio = math.min(1, hpNow / hpMax)
+583	    local hpUnitW = VIRTUAL_WIDTH * 0.008
+584	    local barW = math.max(VIRTUAL_WIDTH * 0.13, hpMax * hpUnitW)
+585	    local barH = VIRTUAL_HEIGHT * 0.018
+586	    local barX = VIRTUAL_WIDTH * 0.02
+587	    local barY = VIRTUAL_HEIGHT * 0.025
+588	    local panelPad = 4
+589	    local lineGap = 4
+590	    local textCol = {0.96, 0.92, 0.76, 1}
+591	    local panelCol = {0.18, 0.13, 0.09, 0.86}
+592	    local hpBackCol = {0.28, 0.07, 0.05, 0.92}
+593	    local hpFillCol = {0.12, 0.62, 0.16, 0.98}
+594	
+595	    local livesText = 'Lives: ' .. self.player.lives
+596	    local scoreText = 'Score: ' .. self.player.score
+597	    local locationText = 'Location: Sandy Shores'
+598	    local levelText = 'Level: ' .. self.level
+599	    local infoW = math.max(
+600	        gFonts.small:getWidth(livesText),
+601	        gFonts.small:getWidth(scoreText),
+602	        gFonts.small:getWidth(levelText)
+603	    ) + panelPad * 2
+604	    local infoLineH = gFonts.small:getHeight()
+605	    local infoH = infoLineH * 3 + lineGap * 2 + panelPad * 2
+606	    local infoX = barX
+607	    local infoY = barY + barH + 6
+608	
+609	    local hpPanelW = barW + gFonts.small:getWidth('HP') + 12 + panelPad * 2
+610	    local hpPanelH = barH + panelPad * 2
+611	    local hpPanelX = barX - panelPad
+612	    local hpPanelY = barY - panelPad
+613	
+614	    local rightW = gFonts.small:getWidth(locationText) + panelPad * 2
+615	    local rightH = infoLineH + panelPad * 2
+616	    local rightX = VIRTUAL_WIDTH - rightW - VIRTUAL_WIDTH * 0.02
+617	    local rightY = barY - panelPad
+618	
+619	    love.graphics.setColor(panelCol)
+620	    love.graphics.rectangle('fill', hpPanelX, hpPanelY, hpPanelW, hpPanelH, 3, 3)
+621	    love.graphics.rectangle('fill', infoX, infoY, infoW, infoH, 3, 3)
+622	    love.graphics.rectangle('fill', rightX, rightY, rightW, rightH, 3, 3)
+623	
+624	    love.graphics.setColor(hpBackCol)
+625	    love.graphics.rectangle('fill', barX, barY, barW, barH)
+626	    love.graphics.setColor(hpFillCol)
+627	    love.graphics.rectangle('fill', barX, barY, barW * hpRatio, barH)
+628	
+629	    love.graphics.setColor(textCol)
+630	    love.graphics.print('HP', barX + barW + 6, barY - 4)
+631	    love.graphics.print(livesText, infoX + panelPad, infoY + panelPad)
+632	    love.graphics.print(scoreText, infoX + panelPad, infoY + panelPad + infoLineH + lineGap)
+633	    love.graphics.print(levelText, infoX + panelPad, infoY + panelPad + (infoLineH + lineGap) * 2)
+634	    love.graphics.print(locationText, rightX + panelPad, rightY + panelPad)
+635	end
