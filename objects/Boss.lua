@@ -119,13 +119,7 @@ end
 function Boss:updateHover(dt, player)
     local px = player.x + player.width * 0.5
     local sx = self.x + self.width * 0.5
-    local desiredDir = (px >= sx) and -1 or 1 -- keep distance from player
-
-    if math.abs(px - sx) < DIST_KEEP then
-        self.x = self.x + desiredDir * HOVER_X_SPEED * dt
-    else
-        self.x = self.x + (self.facingRight and 1 or -1) * (HOVER_X_SPEED * 0.2) * dt
-    end
+    self.x = self.x + (self.facingRight and 1 or -1) * (HOVER_X_SPEED * 0.2) * dt
 
     local hoverTargetY = clamp(player.y - self.height * 1.35, self.arenaTopY, self.arenaBottomY)
     if self.y < hoverTargetY then self.y = math.min(hoverTargetY, self.y + HOVER_Y_SPEED * dt)
@@ -208,28 +202,34 @@ function Boss:getHitbox()
 end
 
 function Boss:draw()
-    local img = self.isPreparing and self.sprites.shoot or self.sprites.idle
+    local img = (self.isPreparing or self.state == 'pre_jab') and self.sprites.shoot or self.sprites.idle
     local sx, sy = self.width / img:getWidth(), self.height / img:getHeight()
-    if self.state == 'pre_jab' then love.graphics.setColor(1.0, 0.62, 0.30, 1.0)
-    else love.graphics.setColor(1, 1, 1, 1) end
+    love.graphics.setColor(1, 1, 1, 1)
     if self.facingRight then
         love.graphics.draw(img, self.x + self.width, self.y, 0, -sx, sy)
     else
         love.graphics.draw(img, self.x, self.y, 0, sx, sy)
     end
     love.graphics.setColor(1, 1, 1, 1)
+end
 
+function Boss:drawHUD()
     local barW = VIRTUAL_WIDTH * 0.25
     local barX = VIRTUAL_WIDTH / 2 - barW / 2
     local barY = VIRTUAL_HEIGHT * 0.025
     local barH = VIRTUAL_HEIGHT * 0.018
-    love.graphics.setColor(0.3, 0, 0)
+    local panelPad = 4
+    local panelCol = {0.18, 0.13, 0.09, 0.86}
+    local parchment = {0.96, 0.92, 0.76, 1}
+    love.graphics.setColor(panelCol)
+    love.graphics.rectangle('fill', barX - panelPad, barY - panelPad, barW + panelPad * 2, barH + panelPad * 2, 3, 3)
+    love.graphics.setColor(0.18, 0.08, 0.22)
     love.graphics.rectangle('fill', barX, barY, barW, barH)
-    love.graphics.setColor(0.9, 0.1, 0.1)
+    love.graphics.setColor(0.62, 0.30, 0.86)
     love.graphics.rectangle('fill', barX, barY, barW * (self.health / self.maxHealth), barH)
-    love.graphics.setColor(1, 1, 1)
+    love.graphics.setColor(parchment)
     love.graphics.setFont(gFonts.small)
-    love.graphics.printf('BOSS', 0, barY - 1, VIRTUAL_WIDTH, 'center')
+    love.graphics.printf('Ghast', 0, barY - 1, VIRTUAL_WIDTH, 'center')
 end
 
 return Boss

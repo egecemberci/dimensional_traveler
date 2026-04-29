@@ -77,6 +77,8 @@ function Player:consumeShotRequest()
 end
 
 function Player:update(dt)
+    local inputLocked = self.inputLocked == true
+
     if self.forceCheer then
         self.isCrouching, self.isRunning = false, false
         self.pendingShot, self.requiresHoldForStage1 = false, false
@@ -138,8 +140,9 @@ function Player:update(dt)
         return
     end
 
-    local left, right = down('a', 'left'), down('d', 'right')
-    self.isCrouching = self.onGround and down('s', 'down')
+    local left = (not inputLocked) and down('a', 'left')
+    local right = (not inputLocked) and down('d', 'right')
+    self.isCrouching = (not inputLocked) and self.onGround and down('s', 'down')
     self.isRunning = self.onGround and not self.isCrouching and (left or right)
 
     local moveSpeed = self.isCrouching and (SPEED * CROUCH_SPEED_MULT) or SPEED
@@ -155,7 +158,7 @@ function Player:update(dt)
     self.shootCooldownTimer = math.max(0, self.shootCooldownTimer - dt)
 
     if self.shootState ~= 'idle' then
-        if self.shootState == 'charge1' and self.requiresHoldForStage1 and not love.keyboard.isDown('space') then
+        if self.shootState == 'charge1' and self.requiresHoldForStage1 and ((not love.keyboard.isDown('space')) or inputLocked) then
             self.shootState, self.shootStateTimer, self.requiresHoldForStage1, self.pendingShot = 'idle', 0, false, false
         else
             self.shootStateTimer = self.shootStateTimer - dt

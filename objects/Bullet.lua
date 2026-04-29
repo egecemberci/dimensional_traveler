@@ -19,7 +19,7 @@ end
 local function setBulletType(self, source, dir)
     self.dx, self.damage = BASE_SPEED * dir, 1
     if source == 'biker' then
-        self.dx, self.damage = BIKER_SPEED * dir, 2
+        self.dx, self.damage = BIKER_SPEED * dir, 3
         self.height = BULLET_H * BIKER_H_MULT
         self.sprite = love.graphics.newImage('assets/sprites/redneck/BikerBulletS.png')
         applyBikerHitbox(self)
@@ -27,7 +27,7 @@ local function setBulletType(self, source, dir)
         self.sprite = love.graphics.newImage('assets/sprites/player/PlayerBulletS.png')
     elseif source == 'enemy2' then
         self.dx = BASE_SPEED * dir
-        self.damage = 3
+        self.damage = 5
         self.sprite = love.graphics.newImage('assets/sprites/mob/SkeleBullet.png')
         local visualW = self.width * ENEMY2_VISUAL_SCALE
         local visualH = self.height * ENEMY2_VISUAL_SCALE
@@ -92,6 +92,8 @@ function Bullet:draw()
     if self.source == 'player' and self.dir < 0 then
         love.graphics.draw(img, self.x + self.width, self.y, 0, -sx, sy)
     elseif self.source == 'biker' and self.dir > 0 then
+        love.graphics.draw(img, self.x + self.width, self.y, 0, -sx, sy)
+    elseif self.source == 'enemy2' and self.dir > 0 then
         love.graphics.draw(img, self.x + self.width, self.y, 0, -sx, sy)
     else
         love.graphics.draw(img, self.x, self.y, 0, sx, sy)

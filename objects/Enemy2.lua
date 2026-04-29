@@ -9,7 +9,7 @@ local VERT_SPEED, VERT_RANGE = 26 * SCALE, 42 * SCALE
 local MOVE_MIN, MOVE_MAX = 0.55, 1.2
 local COLLISION_RESUME_DELAY = 1.0
 local COLLISION_PUSH_SPEED = 65 * SCALE
-local COLLISION_DASH_SPEED, COLLISION_DASH_TIME = 260 * SCALE, 0.32
+local COLLISION_DASH_SPEED, COLLISION_DASH_TIME = 170 * SCALE, 0.32
 
 local JAB_TRIGGER_X = 54 * SCALE
 local PRE_JAB_TIME = 0.34
@@ -20,8 +20,8 @@ local RETREAT_SPEED, RETREAT_TIME = 170 * SCALE, 0.45
 local PRESSURE_WAIT = 1.0
 local PRESSURE_BAND_INNER, PRESSURE_BAND_OUTER = 0, 55 * SCALE
 local PRESSURE_RETREAT_SPEED = 42 * SCALE
-local CLOSE_RANGE_NO_SHOOT = JAB_TRIGGER_X + PRESSURE_BAND_OUTER
-local BACKSTEP_SPEED = SPEED * 2.0
+local CLOSE_RANGE_NO_SHOOT = JAB_TRIGGER_X + (PRESSURE_BAND_OUTER * 0.25)
+local BACKSTEP_SPEED = SPEED * 1.25
 
 Enemy2.instances = Enemy2.instances or {}
 
@@ -50,7 +50,7 @@ end
 
 local function anotherSkeletonPreparing(self)
     for _, other in ipairs(Enemy2.instances) do
-        if other ~= self and other.health > 0 and (other.shootLockTimer or 0) > 0 then
+        if other ~= self and other.health > 0 and (other.shootLockTimer or 0) > 0 and (other.shootLockElapsed or 0) < 0.5 then
             return true
         end
     end
@@ -65,12 +65,14 @@ local function tickShooting(self, dt, bullets)
             local x = self.facingRight and (self.x + self.width) or self.x
             table.insert(bullets, Bullet.create(x, self.y + self.shootOffsetY, dir, 'enemy2'))
             self.fireTimer = 0
+            self.shootLockElapsed = 0
         end
         return
     end
     self.fireTimer = self.fireTimer + dt
     if self.fireTimer >= self.fireRate and not anotherSkeletonPreparing(self) then
         self.shootLockTimer = SHOOT_LOCK
+        self.shootLockElapsed = 0
     end
 end
 
@@ -120,7 +122,7 @@ function Enemy2.create(x, y)
 end
 
 function Enemy2:update(dt, player, bullets)
-    local minY, maxY = (self.baseY or self.y) - VERT_RANGE + 10, (self.baseY or self.y)
+    local minY, maxY = (self.baseY or self.y) - VERT_RANGE + 18, (self.baseY or self.y) + 8
     local minX = self.minX or 0
     local maxX = self.maxX or (VIRTUAL_WIDTH - self.width)
     local leftEdge, rightEdge = minX + WALL_EPS, maxX - WALL_EPS
@@ -132,6 +134,10 @@ function Enemy2:update(dt, player, bullets)
     local pressureInner = JAB_TRIGGER_X + PRESSURE_BAND_INNER
     local pressureOuter = JAB_TRIGGER_X + PRESSURE_BAND_OUTER
     local inPressureBand = playerDistX > pressureInner and playerDistX <= pressureOuter
+
+    if self.shootLockTimer > 0 then
+        self.shootLockElapsed = (self.shootLockElapsed or 0) + dt
+    end
 
     if not inJabChain(self) and playerDistX <= JAB_TRIGGER_X then
         self.preJabTimer, self.jabDir = PRE_JAB_TIME, playerDir
@@ -210,16 +216,7 @@ function Enemy2:update(dt, player, bullets)
         end
     end
 
-    local phaseActive = inJabChain(self) or inPressureBand or self.isPressureRetreating
-    if phaseActive then
-        self.phaseWasActive = true
-        self.collisionResumeTimer = 0
-    elseif self.phaseWasActive then
-        self.phaseWasActive = false
-        self.collisionResumeTimer = COLLISION_RESUME_DELAY
-    elseif self.collisionResumeTimer > 0 then
-        self.collisionResumeTimer = math.max(0, self.collisionResumeTimer - dt)
-    end
+    self.collisionResumeTimer = 0
 
     local nearLeftWall = self.x <= leftEdge
     local nearRightWall = self.x >= rightEdge
@@ -242,7 +239,7 @@ function Enemy2:update(dt, player, bullets)
         self.collisionDashTimer = self.collisionDashTimer - dt
         self.x = self.x + self.collisionDashDir * COLLISION_DASH_SPEED * dt
         clampEnemyX(self)
-    elseif (not phaseActive) and self.collisionResumeTimer <= 0 then
+    elseif self.collisionResumeTimer <= 0 then
         for _, other in ipairs(Enemy2.instances) do
             if other ~= self and other.health > 0 and overlaps(self, other) then
                 local dir = (self.x + self.width * 0.5 <= other.x + other.width * 0.5) and -1 or 1

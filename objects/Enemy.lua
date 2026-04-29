@@ -105,7 +105,7 @@ function Enemy.startCarEvent(cameraX)
         hitboxYOffset = h * 0.45,
         hitboxWidth = w * 0.30,
         hitboxHeight = h * 0.25,
-        damage = 5,
+        damage = 10,
         hasHitPlayer = false,
         canDamagePlayer = false,
         stopTimer = 0.32,

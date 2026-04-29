@@ -5,6 +5,7 @@ local LEVEL_END_TRIGGER_FROM_CAMERA_MAX = 20
 local LEVEL_END_IDLE_TIME = 1.0
 local LEVEL_END_CHEER_TIME = 2.5
 local LEVEL_END_FADE_TIME = 1.2
+local LEVEL_START_FADE_IN_TIME = 1.0
 local BOSS_WIN_WAIT = 5.0
 local BOSS_WIN_FADE_TIME = 1.2
 local LEVEL2_ENC1_TRIGGER = 50
@@ -66,12 +67,14 @@ function Play:enter(level, prevScore, prevLives)
     self.levelEndTriggered = false
     self.levelEndTimer = 0
     self.levelFadeAlpha = 0
+    self.levelIntroFadeAlpha = (self.level == 2) and 1 or 0
     self.levelEndPhase = nil
     self.bossDefeatTimer = nil
     self.bossDefeatPhase = nil
     self.bossDefeatPhaseTimer = 0
 
     if self.level == 1 then
+        self.levelWidth = LEVEL1_WIDTH
         Enemy.instances = {}
         Enemy.resetCarEvent()
         self.enemies = {}
@@ -98,23 +101,22 @@ function Play:enter(level, prevScore, prevLives)
         self.boss = nil
         self.levelWidth = math.floor(LEVEL2_ENC1_TRIGGER + LEVEL2_TO_ENC2 + LEVEL2_TO_BOSS + VIRTUAL_WIDTH * 4)
 
-        local bgImg     = love.graphics.newImage('assets/sprites/cave/2026-04-28_01.01.54.png')
-        local midImg    = love.graphics.newImage('assets/sprites/cave/2026-04-28_01.00.19.png')
+        local bgImg     = love.graphics.newImage('assets/sprites/cave/Cave1.png')
+        local midImg    = love.graphics.newImage('assets/sprites/cave/CaveFrameFix.png')
         local groundImg = love.graphics.newImage('assets/sprites/cave/CaveGroundFix.png')
-        self.caveFrame  = love.graphics.newImage('assets/sprites/cave/CaveFrameFix.png')
+        self.caveFrame  = nil
 
         -- Background: enlarged 1.6× so it is always bigger than the screen;
         -- a tiny pan (0.015) slides within the image, it never repeats.
-        local bgScale = (VIRTUAL_HEIGHT / bgImg:getHeight()) * 1.6
-        -- Midground: speed 0 + nonLoop = completely fixed to screen, no parallax at all.
-        -- Stretched to fill the full virtual canvas regardless of source resolution.
+        local bgScale = (VIRTUAL_HEIGHT / bgImg:getHeight()) * 1.18
+        -- Midground: keep original aspect (no width squeeze), hug top/bottom via height scale,
+        -- and pan slowly without looping.
+        local frameScale = VIRTUAL_HEIGHT / midImg:getHeight()
         -- Ground: loops seamlessly at camera speed (speed 1.0 = fixed in world space).
         self.bgLayers = {
-            { img = bgImg,     speed = 0.015, nonLoop = true, y = 0,   scale  = bgScale },
-            { img = midImg,    speed = 0,     nonLoop = true, y = 0,
-              scaleX = VIRTUAL_WIDTH  / midImg:getWidth(),
-              scaleY = VIRTUAL_HEIGHT / midImg:getHeight() },
-            { img = groundImg, speed = 1.0,                  y = 185 },
+            { img = bgImg,     speed = 0.2, nonLoop = true, y = 0,   scale  = bgScale },
+            { img = midImg,    speed = 0.90, nonLoop = true, y = 0,   scale  = frameScale },
+            { img = groundImg, speed = 1.25,                  y = 185 },
         }
         -- updateSkyScale is NOT called for level 2; bg scale is set manually above.
         self.progressX = 0
@@ -123,11 +125,9 @@ function Play:enter(level, prevScore, prevLives)
 end
 
 function Play:keypressed(key)
-    if (self.levelEndTriggered or self.bossDefeatTimer) and key ~= 'p' and key ~= 'escape' and key ~= 'l' then return end
+    if (self.levelEndTriggered or self.bossDefeatTimer) and key ~= 'p' and key ~= 'escape' then return end
     if key == 'p' then
         Gamestate.push(Pause, self)
-    elseif key == 'l' then
-        Gamestate.switch(Play, 2, self.player.score, self.player.lives)
     elseif key == 'escape' then
         Gamestate.switch(Menu)
     elseif key == 'up' or key == 'w' then
@@ -170,7 +170,12 @@ function Play:update(dt)
     self.player.minX, self.player.maxX = 0, worldWidth - self.player.width
     MAX_WORLD_X = worldWidth
 
+    if self.levelIntroFadeAlpha > 0 and (not self.levelEndTriggered) and (not self.bossDefeatTimer) then
+        self.levelIntroFadeAlpha = math.max(0, self.levelIntroFadeAlpha - (dt / LEVEL_START_FADE_IN_TIME))
+    end
+
     if self.levelEndTriggered then
+        self.player.inputLocked = true
         self.player:update(dt)
         self.levelEndTimer = self.levelEndTimer + dt
         if self.levelEndPhase == 'await_ground' then
@@ -188,9 +193,13 @@ function Play:update(dt)
             local t = (self.levelEndTimer - LEVEL_END_CHEER_TIME) / LEVEL_END_FADE_TIME
             self.levelFadeAlpha = math.max(0, math.min(1, t))
         end
+        if self.level == 1 and self.levelFadeAlpha >= 1 then
+            Gamestate.switch(Play, 2, self.player.score, self.player.lives)
+        end
         return
     end
     if self.bossDefeatTimer then
+        self.player.inputLocked = true
         self.player:update(dt)
         self.bossDefeatTimer = self.bossDefeatTimer - dt
         tickCorpses(self.corpses, dt)
@@ -215,13 +224,14 @@ function Play:update(dt)
         elseif self.bossDefeatTimer > fadeStart then
             self.levelFadeAlpha = 0
         end
-        if self.bossDefeatTimer <= 0 then
+        if self.bossDefeatTimer <= 0 and self.levelFadeAlpha >= 1 then
             self:saveScore(self.player.score)
             Gamestate.switch(Win, self.player.score)
         end
         return
     end
 
+    self.player.inputLocked = false
     self.player:update(dt)
     if self.level == 1 then
         local target = self.player.x - VIRTUAL_WIDTH * 0.35
@@ -290,8 +300,8 @@ function Play:update(dt)
             tl.firstClearX = self.progressX
             tl.phase = 3
         elseif tl and tl.phase == 3 and tl.firstClearX and self.progressX >= tl.firstClearX + LEVEL2_TO_ENC2 then
-            spawnSkeletonsRight(self.enemies, self.cameraX, 3, 92)
-            tl.leftReinforceTimer = 2.0
+            spawnSkeletonsRight(self.enemies, self.cameraX, 2, 92)
+            tl.leftReinforceTimer = 0.6
             tl.leftReinforceSpawned = false
             tl.phase = 4
         elseif tl and tl.phase == 4 then
@@ -299,12 +309,20 @@ function Play:update(dt)
                 tl.leftReinforceTimer = tl.leftReinforceTimer - dt
                 if tl.leftReinforceTimer <= 0 then
                     spawnSkeletonLeft(self.enemies, self.cameraX)
+                    spawnSkeletonLeft(self.enemies, self.cameraX - 70)
                     tl.leftReinforceSpawned = true
                 end
             end
             if noCombatActors then
-                tl.secondClearX = self.progressX
-                tl.phase = 5
+                if not tl.leftReinforceSpawned then
+                    spawnSkeletonLeft(self.enemies, self.cameraX)
+                    spawnSkeletonLeft(self.enemies, self.cameraX - 70)
+                    tl.leftReinforceSpawned = true
+                    tl.leftReinforceTimer = nil
+                else
+                    tl.secondClearX = self.progressX
+                    tl.phase = 5
+                end
             end
         elseif tl and tl.phase == 5 and tl.secondClearX and self.progressX >= tl.secondClearX + LEVEL2_TO_BOSS then
             self.combatLockCameraX = self.cameraX
@@ -505,19 +523,7 @@ end
 
 function Play:draw()
     if self.level == 2 then
-        -- Layer order for cave level:
-        -- 1+2: background + midground (behind the frame)
-        -- frame overlay
-        -- 3: ground (in front of the frame, behind game elements)
-        self:drawBackground(1, 2)
-        if self.caveFrame then
-            local img = self.caveFrame
-            love.graphics.setColor(1, 1, 1, 1)
-            love.graphics.draw(img, 0, 0, 0,
-                VIRTUAL_WIDTH  / img:getWidth(),
-                VIRTUAL_HEIGHT / img:getHeight())
-        end
-        self:drawBackground(3, 3)
+        self:drawBackground()
     else
         self:drawBackground()
         love.graphics.setColor(0.35, 0.25, 0.15)
@@ -545,11 +551,13 @@ function Play:draw()
     self.player:draw()
     for _, b in ipairs(self.bullets) do b:draw() end
     love.graphics.pop()
+    if self.boss then self.boss:drawHUD() end
 
     self:drawHUD()
 
-    if self.levelFadeAlpha > 0 then
-        love.graphics.setColor(0, 0, 0, self.levelFadeAlpha)
+    local fadeAlpha = math.max(self.levelFadeAlpha or 0, self.levelIntroFadeAlpha or 0)
+    if fadeAlpha > 0 then
+        love.graphics.setColor(0, 0, 0, fadeAlpha)
         love.graphics.rectangle('fill', 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT)
         love.graphics.setColor(1, 1, 1, 1)
     end
@@ -600,7 +608,7 @@ function Play:drawHUD()
 
     local livesText = 'Lives: ' .. self.player.lives
     local scoreText = 'Score: ' .. self.player.score
-    local locationText = 'Location: Sandy Shores'
+    local locationText = (self.level == 2) and 'Location: Dripstone Cave' or 'Location: Sandy Shores'
     local levelText = 'Level: ' .. self.level
     local infoW = math.max(
         gFonts.small:getWidth(livesText),
