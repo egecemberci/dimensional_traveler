@@ -12,7 +12,7 @@ local SHOOT_RECOVER_TIME, SHOOT_COOLDOWN = 0.15, 0.50
 local SIGIL_STAGE2_TAIL = 0.1
 local DEATH1_TIME, DEATH2_TIME, DEATH3_TIME = 0.55, 0.65, 0.75
 local RESPAWN_AIR_OFFSET = 220 * SCALE
-local MAX_HEALTH = 30
+local MAX_HEALTH = 25
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 local function down(a, b) return love.keyboard.isDown(a) or love.keyboard.isDown(b) end
@@ -218,7 +218,8 @@ function Player:draw()
     if showSigil then
         local s = self.sprites.sigil
         local w, h = self.width * 0.32, self.height * 0.32
-        love.graphics.draw(s, self.x + self.width * 0.50, self.y - self.height * 0.08, 0, w / s:getWidth(), h / s:getHeight())
+        local sigilX = self.facingRight and (self.x + self.width * 0.50) or (self.x + self.width * 0.18)
+        love.graphics.draw(s, sigilX, self.y - self.height * 0.08, 0, w / s:getWidth(), h / s:getHeight())
     end
 
 end

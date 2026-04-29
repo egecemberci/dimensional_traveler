@@ -48,6 +48,10 @@ local function spawnSkeletonLeft(enemies, cameraX)
     e.forceEnterDir, e.forceEnterSpeedMult, e.facingRight = 1, 6.0, true
     table.insert(enemies, e)
 end
+local function spawnLeftWarningShot(bullets, cameraX, source, y)
+    local bx = cameraX - BULLET_W * 2
+    table.insert(bullets, Bullet.create(bx, y, 1, source))
+end
 function Play:enter(level, prevScore, prevLives)
     self.level    = level    or 1
     self.levelWidth = VIRTUAL_WIDTH
@@ -72,6 +76,7 @@ function Play:enter(level, prevScore, prevLives)
     self.bossDefeatTimer = nil
     self.bossDefeatPhase = nil
     self.bossDefeatPhaseTimer = 0
+    self.showHitboxes = false
 
     if self.level == 1 then
         self.levelWidth = LEVEL1_WIDTH
@@ -92,6 +97,7 @@ function Play:enter(level, prevScore, prevLives)
             secondClearX = nil,
             thirdTriggerX = nil,
             finalClearX = nil,
+            flankWarned = false,
         }
         self.levelEndX = LEVEL1_WIDTH - VIRTUAL_WIDTH - LEVEL_END_TRIGGER_FROM_CAMERA_MAX
     else
@@ -112,11 +118,15 @@ function Play:enter(level, prevScore, prevLives)
             { img = groundImg, speed = 1.25,                  y = 185 },
         }
         self.progressX = 0
-        self.timeline2 = { phase = 1, firstClearX = nil, secondClearX = nil, leftReinforceTimer = nil, leftReinforceSpawned = false, bossIntro = false }
+        self.timeline2 = { phase = 1, firstClearX = nil, secondClearX = nil, leftReinforceTimer = nil, leftReinforceSpawned = false, leftWarningFired = false, leftWarningSecondTimer = nil, bossIntro = false }
     end
 end
 
 function Play:keypressed(key)
+    if key == 'h' then
+        self.showHitboxes = not self.showHitboxes
+        return
+    end
     if (self.levelEndTriggered or self.bossDefeatTimer) and key ~= 'p' and key ~= 'escape' then return end
     if key == 'p' then
         Gamestate.push(Pause, self)
@@ -252,6 +262,9 @@ function Play:update(dt)
         elseif tl.phase == 4 and noCombatActors then
             tl.secondClearX = self.progressX
             tl.phase = 5
+        elseif tl.phase == 5 and tl.secondClearX and (not tl.flankWarned) and self.progressX >= tl.secondClearX + 130 then
+            spawnLeftWarningShot(self.bullets, self.cameraX, 'biker', GROUND_Y - ENEMY_H * 0.72)
+            tl.flankWarned = true
         elseif tl.phase == 5 and tl.secondClearX and self.progressX >= tl.secondClearX + 200 then
             tl.thirdTriggerX = self.progressX
             Enemy.startCarEvent(self.cameraX)
@@ -295,8 +308,22 @@ function Play:update(dt)
             spawnSkeletonsRight(self.enemies, self.cameraX, 2, 92)
             tl.leftReinforceTimer = 0.6
             tl.leftReinforceSpawned = false
+            tl.leftWarningFired = false
+            tl.leftWarningSecondTimer = nil
             tl.phase = 4
         elseif tl and tl.phase == 4 then
+            if self.combatLockCameraX and (not tl.leftWarningFired) then
+                spawnLeftWarningShot(self.bullets, self.cameraX, 'enemy2', GROUND_Y - ENEMY2_H * 1.05)
+                tl.leftWarningFired = true
+                tl.leftWarningSecondTimer = 0.22
+            end
+            if self.combatLockCameraX and tl.leftWarningSecondTimer then
+                tl.leftWarningSecondTimer = tl.leftWarningSecondTimer - dt
+                if tl.leftWarningSecondTimer <= 0 then
+                    spawnLeftWarningShot(self.bullets, self.cameraX, 'enemy2', GROUND_Y - ENEMY2_H * 1.00)
+                    tl.leftWarningSecondTimer = nil
+                end
+            end
             if self.combatLockCameraX and (not tl.leftReinforceSpawned) and tl.leftReinforceTimer then
                 tl.leftReinforceTimer = tl.leftReinforceTimer - dt
                 if tl.leftReinforceTimer <= 0 then
@@ -307,6 +334,12 @@ function Play:update(dt)
             end
             if noCombatActors then
                 if not tl.leftReinforceSpawned then
+                    if not tl.leftWarningFired then
+                        spawnLeftWarningShot(self.bullets, self.cameraX, 'enemy2', GROUND_Y - ENEMY2_H * 1.05)
+                        spawnLeftWarningShot(self.bullets, self.cameraX, 'enemy2', GROUND_Y - ENEMY2_H * 1.00)
+                        tl.leftWarningFired = true
+                        tl.leftWarningSecondTimer = nil
+                    end
                     spawnSkeletonLeft(self.enemies, self.cameraX)
                     spawnSkeletonLeft(self.enemies, self.cameraX - 70)
                     tl.leftReinforceSpawned = true
@@ -374,13 +407,17 @@ function Play:update(dt)
                         local corpseImg = e.deadSprite or self.bikerDeadSprite or self.enemy2DeadSprite
                         if corpseImg then
                             local isEnemy2Corpse = e.isEnemy2 == true
+                            local corpseFlip = e.facingRight == true
+                            if (not isEnemy2Corpse) and (not corpseFlip) and love.math.random() < 0.25 then
+                                corpseFlip = true
+                            end
                             table.insert(self.corpses, {
                                 x = e.x,
                                 y = e.y + e.height * (isEnemy2Corpse and 0.52 or 0.15),
                                 img = corpseImg,
                                 ttl = isEnemy2Corpse and 1.0 or nil,
                                 scale = isEnemy2Corpse and (e.width / corpseImg:getWidth()) or nil,
-                                flip = e.facingRight == true,
+                                flip = corpseFlip,
                             })
                         end
                         table.remove(self.enemies, ei)
@@ -542,6 +579,7 @@ function Play:draw()
     if self.boss then self.boss:draw() end
     self.player:draw()
     for _, b in ipairs(self.bullets) do b:draw() end
+    if self.showHitboxes then self:drawHitboxes() end
     love.graphics.pop()
     if self.boss then self.boss:drawHUD() end
 
@@ -553,6 +591,43 @@ function Play:draw()
         love.graphics.rectangle('fill', 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT)
         love.graphics.setColor(1, 1, 1, 1)
     end
+end
+
+function Play:drawHitboxes()
+    local px, py, pw, ph = playerHitbox(self.player)
+    love.graphics.setColor(0.2, 1, 0.2, 0.95)
+    love.graphics.rectangle('line', px, py, pw, ph)
+
+    love.graphics.setColor(1, 0.25, 0.25, 0.95)
+    for _, e in ipairs(self.enemies) do
+        local ex = e.x + (e.hitboxXOffset or 0)
+        local ey = e.y + (e.hitboxYOffset or 0)
+        local ew = e.hitboxWidth or e.width
+        local eh = e.hitboxHeight or e.height
+        love.graphics.rectangle('line', ex, ey, ew, eh)
+    end
+
+    love.graphics.setColor(1, 0.6, 0.1, 0.95)
+    for _, b in ipairs(self.bullets) do
+        if not b.dead then
+            local bx, by, bw, bh = bulletBounds(b)
+            love.graphics.rectangle('line', bx, by, bw, bh)
+        end
+    end
+
+    if self.boss then
+        local hb = self.boss:getHitbox()
+        love.graphics.setColor(0.7, 0.4, 1, 0.95)
+        love.graphics.rectangle('line', hb.x, hb.y, hb.w, hb.h)
+    end
+
+    local car = Enemy.getCarHitbox()
+    if car then
+        love.graphics.setColor(0.95, 0.95, 0.2, 0.95)
+        love.graphics.rectangle('line', car.x, car.y, car.w, car.h)
+    end
+
+    love.graphics.setColor(1, 1, 1, 1)
 end
 
 function Play:drawBackground(from, to)

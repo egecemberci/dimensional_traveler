@@ -38,8 +38,8 @@ function Boss.create(x, y)
     self.arenaTopY = VIRTUAL_HEIGHT * 0.05
     self.arenaBottomY = VIRTUAL_HEIGHT * 0.35
 
-    self.shootOffsetX = self.width * 0.5
-    self.shootOffsetY = self.height * 0.20
+    self.shootOffsetX = self.width * 0.05
+    self.shootOffsetY = self.height * 0.33
 
     self.sprites = {
         idle = love.graphics.newImage('assets/sprites/mob/GhastIdleS.png'),
