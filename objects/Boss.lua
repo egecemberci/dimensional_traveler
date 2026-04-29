@@ -10,7 +10,6 @@ local MIN_DIAG_X = 0.24
 
 local HOVER_X_SPEED = 55 * SCALE
 local HOVER_Y_SPEED = 34 * SCALE
-local DIST_KEEP = 170 * SCALE
 
 local PRE_JAB_TIME = 2.0
 local JAB_DOWN_SPEED = 780 * SCALE
@@ -117,8 +116,6 @@ function Boss:updateShooting(dt, player, bullets)
 end
 
 function Boss:updateHover(dt, player)
-    local px = player.x + player.width * 0.5
-    local sx = self.x + self.width * 0.5
     self.x = self.x + (self.facingRight and 1 or -1) * (HOVER_X_SPEED * 0.2) * dt
 
     local hoverTargetY = clamp(player.y - self.height * 1.35, self.arenaTopY, self.arenaBottomY)
@@ -166,7 +163,7 @@ function Boss:update(dt, player, bullets)
         self.groundedWaitTimer = self.groundedWaitTimer - dt
         if self.groundedWaitTimer <= 0 then self.state = 'jab_rise' end
 
-    else -- jab_rise
+    else
         local riseTarget = clamp(player.y - self.height * 1.25, self.arenaTopY, self.arenaBottomY)
         self.y = self.y - JAB_RISE_SPEED * dt
         if self.y <= riseTarget then

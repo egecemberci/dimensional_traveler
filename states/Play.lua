@@ -104,21 +104,13 @@ function Play:enter(level, prevScore, prevLives)
         local bgImg     = love.graphics.newImage('assets/sprites/cave/Cave1.png')
         local midImg    = love.graphics.newImage('assets/sprites/cave/CaveFrameFix.png')
         local groundImg = love.graphics.newImage('assets/sprites/cave/CaveGroundFix.png')
-        self.caveFrame  = nil
-
-        -- Background: enlarged 1.6× so it is always bigger than the screen;
-        -- a tiny pan (0.015) slides within the image, it never repeats.
         local bgScale = (VIRTUAL_HEIGHT / bgImg:getHeight()) * 1.18
-        -- Midground: keep original aspect (no width squeeze), hug top/bottom via height scale,
-        -- and pan slowly without looping.
         local frameScale = VIRTUAL_HEIGHT / midImg:getHeight()
-        -- Ground: loops seamlessly at camera speed (speed 1.0 = fixed in world space).
         self.bgLayers = {
             { img = bgImg,     speed = 0.2, nonLoop = true, y = 0,   scale  = bgScale },
             { img = midImg,    speed = 0.90, nonLoop = true, y = 0,   scale  = frameScale },
             { img = groundImg, speed = 1.25,                  y = 185 },
         }
-        -- updateSkyScale is NOT called for level 2; bg scale is set manually above.
         self.progressX = 0
         self.timeline2 = { phase = 1, firstClearX = nil, secondClearX = nil, leftReinforceTimer = nil, leftReinforceSpawned = false, bossIntro = false }
     end
@@ -647,3 +639,4 @@ function Play:drawHUD()
     love.graphics.print(levelText, infoX + panelPad, infoY + panelPad + (infoLineH + lineGap) * 2)
     love.graphics.print(locationText, rightX + panelPad, rightY + panelPad)
 end
+

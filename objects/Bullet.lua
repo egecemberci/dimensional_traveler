@@ -3,23 +3,22 @@ Bullet.__index = Bullet
 
 local SCALE = 1.25
 local BASE_SPEED, BIKER_SPEED = 244 * SCALE, 200 * SCALE
+local BIKER_DAMAGE, ENEMY2_DAMAGE, BOSS_DAMAGE = 3, 5, 10
 local GHAST_BULLET_SPEED_MULT = 0.62
 local ENEMY2_VISUAL_SCALE = 1.75
 local BIKER_H_MULT = 1.15
-local BIKER_HITBOX_W_MULT, BIKER_HITBOX_H_MULT = 0.5, 0.35
-local BIKER_HITBOX_X_MULT, BIKER_HITBOX_Y_MULT = 0.06, 0.275
 
 local function applyBikerHitbox(self)
-    self.hitboxWidth = self.width * BIKER_HITBOX_W_MULT
-    self.hitboxHeight = self.height * BIKER_HITBOX_H_MULT
-    self.hitboxXOffset = self.width * BIKER_HITBOX_X_MULT
-    self.hitboxYOffset = self.height * BIKER_HITBOX_Y_MULT
+    self.hitboxWidth = self.width * 0.5
+    self.hitboxHeight = self.height * 0.35
+    self.hitboxXOffset = self.width * 0.06
+    self.hitboxYOffset = self.height * 0.275
 end
 
 local function setBulletType(self, source, dir)
     self.dx, self.damage = BASE_SPEED * dir, 1
     if source == 'biker' then
-        self.dx, self.damage = BIKER_SPEED * dir, 3
+        self.dx, self.damage = BIKER_SPEED * dir, BIKER_DAMAGE
         self.height = BULLET_H * BIKER_H_MULT
         self.sprite = love.graphics.newImage('assets/sprites/redneck/BikerBulletS.png')
         applyBikerHitbox(self)
@@ -27,7 +26,7 @@ local function setBulletType(self, source, dir)
         self.sprite = love.graphics.newImage('assets/sprites/player/PlayerBulletS.png')
     elseif source == 'enemy2' then
         self.dx = BASE_SPEED * dir
-        self.damage = 5
+        self.damage = ENEMY2_DAMAGE
         self.sprite = love.graphics.newImage('assets/sprites/mob/SkeleBullet.png')
         local visualW = self.width * ENEMY2_VISUAL_SCALE
         local visualH = self.height * ENEMY2_VISUAL_SCALE
@@ -37,7 +36,7 @@ local function setBulletType(self, source, dir)
         self.hitboxYOffset = visualH * 0.30
     elseif source == 'boss' then
         self.dx = BASE_SPEED * GHAST_BULLET_SPEED_MULT * dir
-        self.damage = 10
+        self.damage = BOSS_DAMAGE
         self.width = self.width * 1.05
         self.height = self.height * 1.2
         self.sprite = love.graphics.newImage('assets/sprites/mob/GhastBulletS.png')

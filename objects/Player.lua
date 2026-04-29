@@ -12,6 +12,7 @@ local SHOOT_RECOVER_TIME, SHOOT_COOLDOWN = 0.15, 0.50
 local SIGIL_STAGE2_TAIL = 0.1
 local DEATH1_TIME, DEATH2_TIME, DEATH3_TIME = 0.55, 0.65, 0.75
 local RESPAWN_AIR_OFFSET = 220 * SCALE
+local MAX_HEALTH = 30
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 local function down(a, b) return love.keyboard.isDown(a) or love.keyboard.isDown(b) end
@@ -27,7 +28,7 @@ function Player.create(x, y)
     self.width, self.height = PLAYER_W, PLAYER_H
     self.dy, self.onGround, self.jumpStartY = 0, false, nil
 
-    self.maxHealthLevel = 30
+    self.maxHealthLevel = MAX_HEALTH
     self.healthLevel, self.lives, self.score = self.maxHealthLevel, 3, 0
     self.startX, self.startY = x, y
     self.minX, self.maxX = 0, VIRTUAL_WIDTH - self.width

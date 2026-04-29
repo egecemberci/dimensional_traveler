@@ -7,7 +7,6 @@ local SPEED = 28 * SCALE
 local SHOOT_LOCK, WALL_EPS = 2.0, 1.0
 local VERT_SPEED, VERT_RANGE = 26 * SCALE, 42 * SCALE
 local MOVE_MIN, MOVE_MAX = 0.55, 1.2
-local COLLISION_RESUME_DELAY = 1.0
 local COLLISION_PUSH_SPEED = 65 * SCALE
 local COLLISION_DASH_SPEED, COLLISION_DASH_TIME = 170 * SCALE, 0.32
 
@@ -19,9 +18,10 @@ local RETREAT_SPEED, RETREAT_TIME = 170 * SCALE, 0.45
 
 local PRESSURE_WAIT = 1.0
 local PRESSURE_BAND_INNER, PRESSURE_BAND_OUTER = 0, 55 * SCALE
-local PRESSURE_RETREAT_SPEED = 42 * SCALE
 local CLOSE_RANGE_NO_SHOOT = JAB_TRIGGER_X + (PRESSURE_BAND_OUTER * 0.25)
 local BACKSTEP_SPEED = SPEED * 1.25
+local TELEGRAPH_STAGGER = 0.5
+local HEALTH = 3
 
 Enemy2.instances = Enemy2.instances or {}
 
@@ -50,7 +50,7 @@ end
 
 local function anotherSkeletonPreparing(self)
     for _, other in ipairs(Enemy2.instances) do
-        if other ~= self and other.health > 0 and (other.shootLockTimer or 0) > 0 and (other.shootLockElapsed or 0) < 0.5 then
+        if other ~= self and other.health > 0 and (other.shootLockTimer or 0) > 0 and (other.shootLockElapsed or 0) < TELEGRAPH_STAGGER then
             return true
         end
     end
@@ -91,7 +91,7 @@ function Enemy2.create(x, y)
     self.minX, self.maxX = 0, VIRTUAL_WIDTH - self.width
     self.hitboxWidth, self.hitboxHeight = self.width * 0.5, self.height * 0.88
     self.hitboxXOffset, self.hitboxYOffset = self.width * 0.22, self.height * 0.08
-    self.health, self.speed = 3, SPEED
+    self.health, self.speed = HEALTH, SPEED
 
     self.fireTimer, self.fireRate, self.shootLockTimer = 0, 1.8 + love.math.random() * 1.2, 0
     self.fireTimer = love.math.random() * self.fireRate
@@ -105,7 +105,6 @@ function Enemy2.create(x, y)
     self.pressureTimer = 0
     self.isPressureRetreating = false
     self.hadClearSightline = false
-    self.phaseWasActive, self.collisionResumeTimer = false, 0
     self.collisionDashTimer, self.collisionDashDir = 0, 0
 
     self.shootOffsetY = self.height * 0.14
@@ -216,8 +215,6 @@ function Enemy2:update(dt, player, bullets)
         end
     end
 
-    self.collisionResumeTimer = 0
-
     local nearLeftWall = self.x <= leftEdge
     local nearRightWall = self.x >= rightEdge
     if self.collisionDashTimer <= 0 then
@@ -239,7 +236,7 @@ function Enemy2:update(dt, player, bullets)
         self.collisionDashTimer = self.collisionDashTimer - dt
         self.x = self.x + self.collisionDashDir * COLLISION_DASH_SPEED * dt
         clampEnemyX(self)
-    elseif self.collisionResumeTimer <= 0 then
+    else
         for _, other in ipairs(Enemy2.instances) do
             if other ~= self and other.health > 0 and overlaps(self, other) then
                 local dir = (self.x + self.width * 0.5 <= other.x + other.width * 0.5) and -1 or 1
